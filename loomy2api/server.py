@@ -979,12 +979,16 @@ class Handler(BaseHTTPRequestHandler):
             if _secret_equal(token, panel_pw):
                 return True
         if path.startswith("/api/panel/"):
-            self.gateway.log(f"[auth] 面板拒绝 {self.command} {self.path}")
+            # 不记录 query：客户端可能用 ?api_key= 传凭证，写全路径会明文泄漏
+            self.gateway.log(f"[auth] 面板拒绝 {self.command} "
+                             f"{self.path.split('?', 1)[0]}")
             self._error(401, "请先登录面板 / panel login required",
                         "panel_auth_required")
             return False
         # never log the secret itself — just enough to see what arrived
-        self.gateway.log(f"[auth] 拒绝 {self.command} {self.path} ← {source} "
+        # path 去掉 query：query 里可能带着 ?api_key= 的明文凭证
+        self.gateway.log(f"[auth] 拒绝 {self.command} "
+                         f"{self.path.split('?', 1)[0]} ← {source} "
                          f"token={self._mask(token)}")
         self._error(401, "无效的 API Key / invalid API key", "authentication_error")
         return False

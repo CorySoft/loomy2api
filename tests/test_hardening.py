@@ -108,5 +108,39 @@ class TestConstantTimeAuth(PanelHarness, unittest.TestCase):
         self.assertEqual(payload["service"], "loomy2api")
 
 
+class TestQueryKeyLogRedaction(PanelHarness, unittest.TestCase):
+    """query 形式传 key 被拒时，明文凭证不得落进日志。
+
+    网关的 _presented_key() 接受 ``?api_key=``/``?key=`` 等写法，因此鉴权
+    拒绝分支若把 self.path 整条写入日志，客户端写错 key 就会把凭证明文
+    留在 gateway.log（面板「日志」页可读取、日志收集会外发）。
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.gateway.cfg["api_keys"] = ["sk-correct-key-123456"]
+
+    def _log_text(self):
+        return self.gateway.log.path.read_text(encoding="utf-8", errors="replace")
+
+    def test_rejected_gateway_query_key_is_not_logged(self):
+        secret = "sk-query-secret-987654321"
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(self.base + "/v1/models?api_key=" + secret,
+                                   timeout=30)
+        self.assertEqual(ctx.exception.code, 401)
+        text = self._log_text()
+        self.assertNotIn(secret, text)
+        self.assertIn("/v1/models", text)   # 路径保留，便于排障
+
+    def test_rejected_panel_query_key_is_not_logged(self):
+        secret = "sk-panel-secret-987654321"
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(self.base + "/api/panel/state?api_key=" + secret,
+                                   timeout=30)
+        self.assertEqual(ctx.exception.code, 401)
+        self.assertNotIn(secret, self._log_text())
+
+
 if __name__ == "__main__":
     unittest.main()
